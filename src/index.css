@@ -1,0 +1,72 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --primary: #ff7b3a;
+  --primary-light: #ffad6a;
+  --primary-pale: #fff1e6;
+  --primary-border: #ffe4cc;
+  --bg: #fff8f0;
+  --white: #ffffff;
+  --text-dark: #3d1f0a;
+  --text-mid: #7a4a2a;
+  --text-muted: #a0754e;
+  --success: #4ade80;
+  --success-bg: #dcfce7;
+  --success-text: #16a34a;
+  --warn: #fbbf24;
+  --warn-bg: #fef9c3;
+  --warn-text: #b45309;
+  --danger: #f87171;
+  --danger-bg: #fee2e2;
+  --danger-text: #dc2626;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 2px 12px rgba(255,100,30,0.10);
+  --shadow-lg: 0 5px 24px rgba(255,100,30,0.18);
+}
+
+html, body {
+  font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg);
+  color: var(--text-dark);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100vh;
+  max-width: 480px;
+  margin: 0 auto;
+  position: relative;
+}
+
+button { cursor: pointer; border: none; font-family: inherit; }
+input, select, textarea { font-family: inherit; }
+a { text-decoration: none; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--primary-border); border-radius: 4px; }
+
+/* Animations */
+@keyframes slideUp {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+@keyframes scanLine {
+  0% { top: 10%; }
+  50% { top: 85%; }
+  100% { top: 10%; }
+}
+
+.slide-up { animation: slideUp 0.3s ease-out; }
+.fade-in { animation: fadeIn 0.25s ease-out; }

@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+<meta name="theme-color" content="#ff7b3a"/>
+<title>FreshBox 冰箱管理</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --p:#ff7b3a;--pl:#ffad6a;--pp:#fff1e6;--pb:#ffe4cc;
+  --bg:#fff8f0;--w:#fff;
+  --td:#3d1f0a;--tm:#7a4a2a;--mu:#a0754e;
+  --ok:#4ade80;--okb:#dcfce7;--okt:#16a34a;
+  --wn:#fbbf24;--wnb:#fef9c3;--wnt:#b45309;
+  --dn:#f87171;--dnb:#fee2e2;--dnt:#dc2626;
+  --r:16px;--rs:10px;--sh:0 2px 12px rgba(255,100,30,.10);--shl:0 5px 24px rgba(255,100,30,.18);
+}
+html,body{font-family:'Noto Sans TC',-apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg);color:var(--td);min-height:100vh;overflow-x:hidden}
+#root{min-height:100vh;max-width:480px;margin:0 auto;position:relative}
+button{cursor:pointer;border:none;font-family:inherit}
+input,select,textarea{font-family:inherit}
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-thumb{background:var(--pb);border-radius:4px}
+@keyframes slideUp{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+@keyframes scan{0%{left:0}50%{left:calc(100% - 4px)}100%{left:0}}
+.su{animation:slideUp .3s ease-out}
+.fi{animation:fadeIn .25s ease-out}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useCallback,useRef,useEffect}=React;
+
+// ──────────────────────────────────────────
+// STORE
+// ──────────────────────────────────────────
+function rLS(k,fb){try{const r=localStorage.getItem(k);return r?JSON.parse(r):fb}catch{return fb}}
+function wLS(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
+
+const MOCK_DB={
+  '4714421001234':{name:'林鳳營全脂鮮奶',brand:'林鳳營',category:'乳製品',unit:'瓶',emoji:'🥛'},
+  '4714421005678':{name:'光泉保久乳',brand:'光泉',category:'乳製品',unit:'盒',emoji:'🥛'},
+  '4902430328951':{name:'明治巧克力牛奶',brand:'明治',category:'飲料',unit:'瓶',emoji:'🍫'},
+  '4714567890123':{name:'統一鮮乳',brand:'統一',category:'乳製品',unit:'瓶',emoji:'🥛'},
+  '4710088001234':{name:'統一麵海鮮口味',brand:'統一',category:'麵食',unit:'包',emoji:'🍜'},
+  '4711309001234':{name:'味全低脂優格',brand:'味全',category:'乳製品',unit:'杯',emoji:'🫙'},
+  '4710088009012':{name:'御飯糰鮭魚',brand:'7-ELEVEN',category:'熟食',unit:'個',emoji:'🍙'},
+  '8901030821013':{name:'可口可樂',brand:'Coca-Cola',category:'飲料',unit:'瓶',emoji:'🥤'},
+  '4001234567890':{name:'德式香腸',brand:'進口',category:'肉類',unit:'包',emoji:'🌭'},
+  '4008400201795':{name:'黑麥全麥麵包',brand:'進口',category:'烘焙',unit:'條',emoji:'🍞'},
+};
+const BARCODES=Object.keys(MOCK_DB);
+
+function useStore(){
+  const[items,setIS]=useState(()=>rLS('fb_items',[]));
+  const[settings,setSS]=useState(()=>rLS('fb_settings',{reminderDays:1,user:null}));
+  const[groupMembers,setGS]=useState(()=>rLS('fb_group',[]));
+
+  const si=useCallback(up=>{setIS(p=>{const n=typeof up==='function'?up(p):up;wLS('fb_items',n);return n});},[]);
+  const ss=useCallback(up=>{setSS(p=>{const n=typeof up==='function'?up(p):up;wLS('fb_settings',n);return n});},[]);
+  const sg=useCallback(up=>{setGS(p=>{const n=typeof up==='function'?up(p):up;wLS('fb_group',n);return n});},[]);
+
+  const addItem=useCallback(item=>{const ni={...item,id:uid(),addedAt:new Date().toISOString().slice(0,10)};si(p=>[ni,...p]);return ni;},[si]);
+  const addItems=useCallback(list=>{const wi=list.map(x=>({...x,id:uid(),addedAt:new Date().toISOString().slice(0,10)}));si(p=>[...wi,...p]);},[si]);
+  const removeItem=useCallback(id=>{si(p=>p.filter(i=>i.id!==id));},[si]);
+
+  const login=useCallback(user=>ss(p=>({...p,user})),[ss]);
+  const logout=useCallback(()=>ss(p=>({...p,user:null})),[ss]);
+  const updateReminderDays=useCallback(d=>ss(p=>({...p,reminderDays:Number(d)})),[ss]);
+  const addMember=useCallback(m=>{if(groupMembers.length>=5)return false;sg(p=>[...p,{...m,id:uid()}]);return true;},[groupMembers.length,sg]);
+  const removeMember=useCallback(id=>{sg(p=>p.filter(m=>m.id!==id));},[sg]);
+
+  const today=new Date();today.setHours(0,0,0,0);
+  const getDaysLeft=d=>{const e=new Date(d);e.setHours(0,0,0,0);return Math.round((e-today)/86400000)};
+  const expiringItems=items.filter(i=>{const d=getDaysLeft(i.expiryDate);return d>=0&&d<=settings.reminderDays});
+  const expiredItems=items.filter(i=>getDaysLeft(i.expiryDate)<0);
+
+  return{items,settings,groupMembers,addItem,addItems,removeItem,login,logout,updateReminderDays,addMember,removeMember,expiringItems,expiredItems,getDaysLeft};
+}
+
+// ──────────────────────────────────────────
+// ITEM CARD
+// ──────────────────────────────────────────
+function ItemCard({item,getDaysLeft,onDelete}){
+  const days=getDaysLeft(item.expiryDate);
+  const s=days<0?'x':days<=1?'u':days<=3?'w':'ok';
+  const cfg={ok:{bg:'var(--okb)',c:'var(--okt)',l:'新鮮',bar:'var(--ok)',bw:`${Math.min(100,days*3)}%`},
+    w:{bg:'var(--wnb)',c:'var(--wnt)',l:'快到期',bar:'var(--wn)',bw:'35%'},
+    u:{bg:'var(--dnb)',c:'var(--dnt)',l:'即將到期',bar:'var(--dn)',bw:'10%'},
+    x:{bg:'var(--dnb)',c:'var(--dnt)',l:'已過期',bar:'var(--dn)',bw:'3%'}}[s];
+  const dl=days<0?`已過期${Math.abs(days)}天`:days===0?'今天到期！':days===1?'明天到期！':`剩${days}天`;
+  return(
+    <div className="su" style={{background:'#fff',border:`1.5px solid ${s!=='ok'?cfg.bar+'80':'var(--pb)'}`,borderRadius:'var(--r)',padding:'14px 16px',display:'flex',alignItems:'center',gap:14,boxShadow:'var(--sh)'}}>
+      <div style={{width:46,height:46,borderRadius:13,flexShrink:0,background:cfg.bg,display:'flex',alignItems:'center',justifyContent:'center',fontSize:24}}>{item.emoji||'📦'}</div>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:15,fontWeight:700,color:'var(--td)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{item.name}</div>
+        <div style={{fontSize:12,color:'var(--mu)',marginTop:2}}>{item.quantity} {item.unit} · {item.expiryDate}</div>
+        <div style={{height:5,background:'#f3e0d0',borderRadius:3,marginTop:8,overflow:'hidden'}}>
+          <div style={{height:'100%',background:cfg.bar,borderRadius:3,width:cfg.bw}}/>
+        </div>
+      </div>
+      <div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',gap:5,flexShrink:0}}>
+        <span style={{padding:'4px 10px',borderRadius:20,background:cfg.bg,color:cfg.c,fontSize:11,fontWeight:700}}>{cfg.l}</span>
+        <span style={{fontSize:11,color:s==='ok'?'var(--mu)':cfg.c,fontWeight:600}}>{dl}</span>
+        <button onClick={()=>onDelete(item.id)} style={{background:'none',fontSize:14,color:'#ccc',padding:'2px 4px',borderRadius:4}} onMouseEnter={e=>e.target.style.color='#f87171'} onMouseLeave={e=>e.target.style.color='#ccc'}>🗑</button>
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// BOTTOM NAV
+// ──────────────────────────────────────────
+function BottomNav({page,setPage}){
+  const nav=[{p:'dashboard',i:'🏠',l:'首頁'},{p:'scanner',i:'📷',l:'掃描'},{p:'batch',i:'✏️',l:'批量'},{p:'group',i:'👥',l:'群組'},{p:'settings',i:'⚙️',l:'設定'}];
+  return(
+    <nav style={{position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:480,background:'#fff',borderTop:'1.5px solid var(--pb)',display:'flex',alignItems:'center',zIndex:100,boxShadow:'0 -2px 12px rgba(255,100,30,.08)'}}>
+      {nav.map(n=>{
+        const a=page===n.p;
+        return(<button key={n.p} onClick={()=>setPage(n.p)} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:2,padding:'10px 0 8px',background:'none',border:'none',color:a?'var(--p)':'#c0a090'}}>
+          <span style={{fontSize:22,lineHeight:1}}>{n.i}</span>
+          <span style={{fontSize:10,fontWeight:a?700:500}}>{n.l}</span>
+          {a&&<span style={{width:4,height:4,borderRadius:'50%',background:'var(--p)'}}/>}
+        </button>);
+      })}
+    </nav>
+  );
+}
+
+// ──────────────────────────────────────────
+// LOGIN PAGE
+// ──────────────────────────────────────────
+function LoginPage({store}){
+  const handle=type=>{
+    store.login({name:'Leo',email:type==='google'?'leotimjack@gmail.com':'leo_line',avatar:type==='google'?'😊':'💚',type});
+  };
+  return(
+    <div style={{minHeight:'100vh',background:'var(--bg)',display:'flex',flexDirection:'column'}}>
+      <div style={{background:'linear-gradient(135deg,#ff7b3a,#ffad6a)',padding:'60px 32px 80px',textAlign:'center',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',top:-40,right:-40,width:160,height:160,borderRadius:'50%',background:'rgba(255,255,255,.1)'}}/>
+        <div style={{position:'absolute',bottom:-20,left:-30,width:120,height:120,borderRadius:'50%',background:'rgba(255,255,255,.08)'}}/>
+        <div style={{fontSize:72,marginBottom:16}}>🧊</div>
+        <h1 style={{fontSize:32,fontWeight:800,color:'#fff',letterSpacing:-.5}}>FreshBox</h1>
+        <p style={{fontSize:15,color:'rgba(255,255,255,.88)',marginTop:10,lineHeight:1.6}}>掃描條碼・追蹤到期日<br/>讓食材不再浪費！</p>
+        <div style={{position:'absolute',bottom:-2,left:0,right:0,height:50,background:'var(--bg)',borderRadius:'60% 60% 0 0 / 100% 100% 0 0'}}/>
+      </div>
+      <div style={{padding:'28px 28px 0',display:'flex',flexDirection:'column',gap:14}}>
+        {[{i:'📷',t:'掃描條碼自動帶入商品資訊'},{i:'🔔',t:'到期前自動提醒，不浪費食材'},{i:'👥',t:'共享冰箱，通知全家人'}].map(f=>(
+          <div key={f.t} style={{display:'flex',alignItems:'center',gap:14,background:'#fff',border:'1.5px solid var(--pb)',borderRadius:14,padding:'14px 18px',boxShadow:'var(--sh)'}}>
+            <span style={{fontSize:26}}>{f.i}</span>
+            <span style={{fontSize:14,fontWeight:600,color:'var(--td)'}}>{f.t}</span>
+          </div>
+        ))}
+      </div>
+      <div style={{padding:'32px 28px',marginTop:'auto',display:'flex',flexDirection:'column',gap:14}}>
+        <p style={{textAlign:'center',fontSize:13,color:'var(--mu)',marginBottom:4}}>選擇登入方式</p>
+        <button onClick={()=>handle('google')} style={{display:'flex',alignItems:'center',justifyContent:'center',gap:12,background:'#fff',border:'2px solid #e8e0d8',borderRadius:14,padding:'16px',fontSize:15,fontWeight:700,color:'var(--td)',boxShadow:'0 2px 10px rgba(0,0,0,.08)'}}>
+          <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+          使用 Google 登入
+        </button>
+        <button onClick={()=>handle('line')} style={{display:'flex',alignItems:'center',justifyContent:'center',gap:12,background:'#06C755',border:'none',borderRadius:14,padding:'16px',fontSize:15,fontWeight:700,color:'#fff',boxShadow:'0 3px 14px rgba(6,199,85,.35)'}}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="white"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63h2.386c.349 0 .63.285.63.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63.349 0 .631.285.631.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.281.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
+          使用 LINE 登入
+        </button>
+        <p style={{textAlign:'center',fontSize:12,color:'#c0a090',lineHeight:1.5}}>Demo 版：點擊即可直接登入體驗功能</p>
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// DASHBOARD PAGE
+// ──────────────────────────────────────────
+function DashboardPage({store,setPage}){
+  const{items,settings,expiringItems,expiredItems,getDaysLeft,removeItem}=store;
+  const user=settings.user;
+  const[filter,setFilter]=useState('all');
+  const[dismissed,setDismissed]=useState([]);
+  const alerts=[...expiringItems,...expiredItems].filter(i=>!dismissed.includes(i.id));
+  const fi=filter==='expiring'?expiringItems:filter==='expired'?expiredItems:filter==='fresh'?items.filter(i=>getDaysLeft(i.expiryDate)>settings.reminderDays):items;
+  return(
+    <div style={{paddingBottom:90}}>
+      {/* Hero */}
+      <div style={{background:'linear-gradient(135deg,#ff7b3a,#ffad6a)',padding:'20px 24px 60px',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',top:-30,right:-30,width:120,height:120,borderRadius:'50%',background:'rgba(255,255,255,.1)'}}/>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:18}}>
+          <div style={{display:'flex',alignItems:'center',gap:10}}>
+            <div style={{width:38,height:38,borderRadius:12,background:'rgba(255,255,255,.25)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:20}}>{user?.avatar||'😊'}</div>
+            <div><div style={{fontSize:13,color:'rgba(255,255,255,.85)'}}>嗨，</div><div style={{fontSize:16,fontWeight:800,color:'#fff'}}>{user?.name||'Guest'} 👋</div></div>
+          </div>
+          <div style={{position:'relative'}}>
+            <button onClick={()=>setPage('settings')} style={{width:38,height:38,borderRadius:12,background:'rgba(255,255,255,.2)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:18,border:'none',color:'#fff'}}>🔔</button>
+            {alerts.length>0&&<span style={{position:'absolute',top:-4,right:-4,background:'#ef4444',color:'#fff',width:18,height:18,borderRadius:'50%',fontSize:10,fontWeight:800,display:'flex',alignItems:'center',justifyContent:'center',border:'2px solid #ffad6a'}}>{alerts.length}</span>}
+          </div>
+        </div>
+        <div style={{display:'flex',gap:10}}>
+          {[{n:items.length,l:'食材',c:'#fff'},{n:expiringItems.length,l:`${settings.reminderDays}天內到期`,c:'#ffd93d'},{n:expiredItems.length,l:'已過期',c:'#ff6b6b'}].map(s=>(
+            <div key={s.l} style={{flex:1,background:'rgba(255,255,255,.22)',borderRadius:14,padding:'12px 10px',textAlign:'center'}}>
+              <div style={{fontSize:26,fontWeight:800,color:s.c}}>{s.n}</div>
+              <div style={{fontSize:11,color:'rgba(255,255,255,.88)',marginTop:2,fontWeight:600}}>{s.l}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{position:'absolute',bottom:-2,left:0,right:0,height:50,background:'var(--bg)',borderRadius:'60% 60% 0 0 / 100% 100% 0 0'}}/>
+      </div>
+      {/* Content */}
+      <div style={{padding:'16px 18px 0'}}>
+        <div style={{display:'flex',gap:10,marginBottom:18}}>
+          <button onClick={()=>setPage('scanner')} style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:8,background:'var(--p)',color:'#fff',border:'none',borderRadius:14,padding:'14px',fontSize:14,fontWeight:700,boxShadow:'var(--shl)'}}>📷 掃描條碼</button>
+          <button onClick={()=>setPage('batch')} style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:8,background:'#fff',color:'var(--p)',border:'2px solid var(--pb)',borderRadius:14,padding:'14px',fontSize:14,fontWeight:700}}>✏️ 批量輸入</button>
+        </div>
+        {alerts.map(item=>{
+          const d=getDaysLeft(item.expiryDate);
+          return(<div key={item.id} className="fi" style={{background:'linear-gradient(135deg,#fff1e6,#ffe4cc)',border:'1.5px solid #ffc89a',borderRadius:14,padding:'14px 16px',marginBottom:12,display:'flex',alignItems:'center',gap:12}}>
+            <span style={{fontSize:28}}>⚠️</span>
+            <div style={{flex:1}}><div style={{fontSize:14,fontWeight:700,color:'#7a2d0a'}}>{item.name} {d<0?'已過期！':d===0?'今天到期！':'明天就到期了！'}</div><div style={{fontSize:12,color:'#b05a2a',marginTop:2}}>{d<0?`過期${Math.abs(d)}天，建議丟棄`:'趕快使用或通知家人！'}</div></div>
+            <button onClick={()=>setDismissed(p=>[...p,item.id])} style={{background:'none',fontSize:18,color:'#c0a090',padding:'4px'}}>✕</button>
+          </div>);
+        })}
+        <div style={{display:'flex',gap:8,marginBottom:14,overflowX:'auto',paddingBottom:4}}>
+          {[{k:'all',l:`全部(${items.length})`},{k:'expiring',l:`快到期(${expiringItems.length})`},{k:'expired',l:`過期(${expiredItems.length})`},{k:'fresh',l:'新鮮'}].map(t=>(
+            <button key={t.k} onClick={()=>setFilter(t.k)} style={{padding:'7px 14px',borderRadius:20,border:filter===t.k?'none':'1.5px solid var(--pb)',background:filter===t.k?'var(--p)':'#fff',color:filter===t.k?'#fff':'var(--mu)',fontSize:12,fontWeight:filter===t.k?700:500,whiteSpace:'nowrap',boxShadow:filter===t.k?'var(--shl)':'none'}}>{t.l}</button>
+          ))}
+        </div>
+        {fi.length===0?(
+          <div style={{textAlign:'center',padding:'48px 20px',color:'var(--mu)'}}>
+            <div style={{fontSize:56,marginBottom:16}}>{filter==='expiring'?'🎉':filter==='expired'?'✅':'🧊'}</div>
+            <div style={{fontSize:16,fontWeight:700,color:'var(--td)',marginBottom:8}}>{filter==='expiring'?'太棒了！沒有快到期的食材':filter==='expired'?'沒有過期食材！':'冰箱還是空的'}</div>
+            {filter==='all'&&<><div style={{fontSize:13,marginBottom:20}}>點擊「掃描條碼」或「批量輸入」開始新增食材</div><button onClick={()=>setPage('scanner')} style={{padding:'12px 28px',borderRadius:14,background:'var(--p)',color:'#fff',border:'none',fontSize:14,fontWeight:700,boxShadow:'var(--shl)'}}>📷 開始掃描</button></>}
+          </div>
+        ):(
+          <div style={{display:'flex',flexDirection:'column',gap:10}}>
+            {fi.map(item=><ItemCard key={item.id} item={item} getDaysLeft={getDaysLeft} onDelete={removeItem}/>)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// SCANNER PAGE
+// ──────────────────────────────────────────
+function ScannerPage({store,setPage}){
+  const{addItem}=store;
+  const[step,setStep]=useState('input');// input | scanning | result | done
+  const[barcode,setBarcode]=useState('');
+  const[product,setProduct]=useState(null);
+  const[form,setForm]=useState({quantity:'1',unit:'個',expiryDate:''});
+  const[loading,setLoading]=useState(false);
+  const[error,setError]=useState('');
+  const today=new Date().toISOString().slice(0,10);
+
+  const lookup=async(code)=>{
+    setStep('scanning');setLoading(true);setError('');
+    await new Promise(r=>setTimeout(r,1400));
+    if(MOCK_DB[code]){setProduct({...MOCK_DB[code],barcode:code,found:true});setForm(p=>({...p,unit:MOCK_DB[code].unit}));setStep('result');setLoading(false);return;}
+    // Try Open Food Facts
+    try{
+      const r=await fetch(`https://world.openfoodfacts.org/api/v0/product/${code}.json`);
+      const d=await r.json();
+      if(d.status===1&&d.product){
+        const p=d.product;
+        setProduct({found:true,barcode:code,name:p.product_name_zh||p.product_name||'未知商品',brand:p.brands||'',category:'其他',unit:'個',emoji:'📦'});
+        setStep('result');setLoading(false);return;
+      }
+    }catch{}
+    setProduct({found:false,barcode:code,name:'',emoji:'📦',unit:'個'});
+    setStep('result');setLoading(false);
+  };
+
+  const demoScan=()=>{
+    const bc=BARCODES[Math.floor(Math.random()*BARCODES.length)];
+    setBarcode(bc);lookup(bc);
+  };
+
+  const save=()=>{
+    if(!form.expiryDate){setError('請輸入保存期限');return;}
+    const name=product?.name||(product?.found?product.name:'未知商品');
+    addItem({name:product?.name||name,barcode:product?.barcode||barcode,brand:product?.brand||'',category:product?.category||'其他',emoji:product?.emoji||'📦',quantity:form.quantity,unit:form.unit,expiryDate:form.expiryDate});
+    setStep('done');
+  };
+
+  const reset=()=>{setStep('input');setBarcode('');setProduct(null);setForm({quantity:'1',unit:'個',expiryDate:''});setError('');};
+
+  return(
+    <div style={{paddingBottom:90,minHeight:'100vh',background:'var(--bg)'}}>
+      <div style={{background:'linear-gradient(135deg,#ff7b3a,#ffad6a)',padding:'20px 24px 50px',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',top:-20,right:-20,width:100,height:100,borderRadius:'50%',background:'rgba(255,255,255,.1)'}}/>
+        <button onClick={()=>setPage('dashboard')} style={{background:'rgba(255,255,255,.2)',border:'none',borderRadius:10,padding:'8px 14px',color:'#fff',fontSize:14,fontWeight:600,marginBottom:14}}>← 返回</button>
+        <h1 style={{fontSize:24,fontWeight:800,color:'#fff'}}>📷 掃描條碼</h1>
+        <p style={{fontSize:13,color:'rgba(255,255,255,.88)',marginTop:6}}>掃描或手動輸入條碼查詢商品</p>
+        <div style={{position:'absolute',bottom:-2,left:0,right:0,height:50,background:'var(--bg)',borderRadius:'60% 60% 0 0 / 100% 100% 0 0'}}/>
+      </div>
+      <div style={{padding:'20px 18px'}}>
+        {step==='input'&&(
+          <div className="su">
+            <div style={{background:'#1a1a2a',borderRadius:20,overflow:'hidden',aspectRatio:'4/3',position:'relative',marginBottom:20,display:'flex',alignItems:'center',justifyContent:'center',boxShadow:'var(--shl)'}}>
+              <div style={{textAlign:'center',color:'rgba(255,255,255,.6)'}}>
+                <div style={{fontSize:48,marginBottom:8}}>📷</div>
+                <div style={{fontSize:13}}>相機預覽</div>
+                <div style={{fontSize:11,marginTop:4,opacity:.6}}>（Demo 模式：使用模擬掃描）</div>
+              </div>
+              <div style={{position:'absolute',inset:'15%',border:'2px solid rgba(255,123,58,.7)',borderRadius:12}}>
+                {[{t:-2,l:-2,bt:'4px solid var(--p)',bl:'4px solid var(--p)',br:'4px 0 0 0'},{t:-2,r:-2,bt:'4px solid var(--p)',br2:'4px solid var(--p)',rr:'0 4px 0 0'},{b:-2,l:-2,bb:'4px solid var(--p)',bl2:'4px solid var(--p)',rr:'0 0 0 4px'},{b:-2,r:-2,bb2:'4px solid var(--p)',br3:'4px solid var(--p)',rr:'0 0 4px 0'}].map((c,i)=>{
+                  const s={position:'absolute',width:20,height:20};
+                  if(i===0){s.top=-2;s.left=-2;s.borderTop='4px solid var(--p)';s.borderLeft='4px solid var(--p)';s.borderRadius='4px 0 0 0'}
+                  if(i===1){s.top=-2;s.right=-2;s.borderTop='4px solid var(--p)';s.borderRight='4px solid var(--p)';s.borderRadius='0 4px 0 0'}
+                  if(i===2){s.bottom=-2;s.left=-2;s.borderBottom='4px solid var(--p)';s.borderLeft='4px solid var(--p)';s.borderRadius='0 0 0 4px'}
+                  if(i===3){s.bottom=-2;s.right=-2;s.borderBottom='4px solid var(--p)';s.borderRight='4px solid var(--p)';s.borderRadius='0 0 4px 0'}
+                  return <div key={i} style={s}/>;
+                })}
+              </div>
+            </div>
+            <button onClick={demoScan} style={{width:'100%',padding:'16px',borderRadius:14,background:'var(--p)',color:'#fff',border:'none',fontSize:15,fontWeight:700,boxShadow:'var(--shl)',marginBottom:14}}>✨ 模擬掃描（Demo）</button>
+            <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:14}}>
+              <div style={{flex:1,height:1,background:'var(--pb)'}}/>
+              <span style={{fontSize:12,color:'var(--mu)',fontWeight:600}}>或手動輸入條碼</span>
+              <div style={{flex:1,height:1,background:'var(--pb)'}}/>
+            </div>
+            <div style={{display:'flex',gap:10}}>
+              <input value={barcode} onChange={e=>setBarcode(e.target.value)} onKeyDown={e=>e.key==='Enter'&&barcode&&lookup(barcode)} placeholder="輸入條碼號碼..." style={{flex:1,padding:'14px 16px',borderRadius:12,border:'2px solid var(--pb)',fontSize:14,background:'#fff',color:'var(--td)',outline:'none'}}/>
+              <button onClick={()=>barcode&&lookup(barcode)} disabled={!barcode} style={{padding:'14px 20px',borderRadius:12,background:barcode?'var(--p)':'#e0d0c8',color:'#fff',border:'none',fontSize:14,fontWeight:700}}>查詢</button>
+            </div>
+          </div>
+        )}
+        {step==='scanning'&&(
+          <div className="fi" style={{textAlign:'center',padding:'40px 20px'}}>
+            <div style={{fontSize:64,marginBottom:20,animation:'pulse 1s infinite'}}>🔍</div>
+            <div style={{fontSize:18,fontWeight:700,color:'var(--td)',marginBottom:8}}>正在查詢商品資訊...</div>
+            <div style={{fontSize:13,color:'var(--mu)',marginBottom:24}}>條碼：{barcode}</div>
+            <div style={{width:200,height:6,background:'var(--pb)',borderRadius:3,margin:'0 auto',overflow:'hidden',position:'relative'}}>
+              <div style={{height:'100%',background:'var(--p)',borderRadius:3,width:40,position:'absolute',animation:'scan 1.2s linear infinite'}}/>
+            </div>
+          </div>
+        )}
+        {step==='result'&&product&&(
+          <div className="su">
+            <div style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:'var(--r)',padding:'20px',marginBottom:20,boxShadow:'var(--sh)'}}>
+              <div style={{display:'flex',alignItems:'center',gap:14,marginBottom:product.found?0:12}}>
+                <div style={{width:56,height:56,borderRadius:14,background:product.found?'var(--pp)':'#f5f5f5',display:'flex',alignItems:'center',justifyContent:'center',fontSize:30}}>{product.emoji||'📦'}</div>
+                <div style={{flex:1}}>
+                  {product.found?(
+                    <>
+                      <div style={{fontSize:16,fontWeight:800,color:'var(--td)'}}>{product.name}</div>
+                      <div style={{fontSize:12,color:'var(--mu)',marginTop:3}}>{product.brand&&`${product.brand} · `}{product.category}</div>
+                      <div style={{fontSize:11,color:'#4ade80',fontWeight:700,marginTop:4}}>✓ 找到商品資訊</div>
+                    </>
+                  ):(
+                    <>
+                      <div style={{fontSize:13,color:'var(--mu)',marginBottom:6}}>找不到此條碼，請手動輸入：</div>
+                      <input value={product.name||''} onChange={e=>setProduct(p=>({...p,name:e.target.value}))} placeholder="商品名稱..." style={{width:'100%',padding:'10px 14px',borderRadius:10,border:'2px solid var(--pb)',fontSize:14,outline:'none'}}/>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div style={{fontSize:11,color:'#c0a090',marginTop:product.found?8:0}}>條碼：{product.barcode}</div>
+            </div>
+            <div style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:'var(--r)',padding:'20px',marginBottom:20,boxShadow:'var(--sh)'}}>
+              <div style={{fontSize:15,fontWeight:700,color:'var(--td)',marginBottom:16}}>📝 輸入詳細資訊</div>
+              <div style={{display:'flex',gap:10,marginBottom:14}}>
+                <div style={{flex:1}}>
+                  <label style={{fontSize:12,fontWeight:600,color:'var(--mu)',display:'block',marginBottom:6}}>數量</label>
+                  <input type="number" min="1" value={form.quantity} onChange={e=>setForm(p=>({...p,quantity:e.target.value}))} style={{width:'100%',padding:'11px 14px',borderRadius:10,border:'2px solid var(--pb)',fontSize:14,outline:'none'}}/>
+                </div>
+                <div style={{flex:1}}>
+                  <label style={{fontSize:12,fontWeight:600,color:'var(--mu)',display:'block',marginBottom:6}}>單位</label>
+                  <select value={form.unit} onChange={e=>setForm(p=>({...p,unit:e.target.value}))} style={{width:'100%',padding:'11px 14px',borderRadius:10,border:'2px solid var(--pb)',fontSize:14,background:'#fff',outline:'none'}}>
+                    {['個','瓶','罐','盒','包','袋','條','片','顆','克','公斤','公升','毫升'].map(u=><option key={u}>{u}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label style={{fontSize:12,fontWeight:600,color:'var(--mu)',display:'block',marginBottom:6}}>保存期限 <span style={{color:'var(--p)'}}>*</span></label>
+                <input type="date" value={form.expiryDate} min={today} onChange={e=>setForm(p=>({...p,expiryDate:e.target.value}))} style={{width:'100%',padding:'11px 14px',borderRadius:10,border:`2px solid ${error?'var(--dn)':'var(--pb)'}`,fontSize:14,outline:'none'}}/>
+                {error&&<div style={{fontSize:12,color:'var(--dn)',marginTop:6}}>⚠ {error}</div>}
+              </div>
+            </div>
+            <div style={{display:'flex',gap:10}}>
+              <button onClick={reset} style={{flex:1,padding:'14px',borderRadius:14,background:'#fff',color:'var(--mu)',border:'1.5px solid var(--pb)',fontSize:14,fontWeight:600}}>重新掃描</button>
+              <button onClick={save} style={{flex:2,padding:'14px',borderRadius:14,background:'var(--p)',color:'#fff',border:'none',fontSize:15,fontWeight:700,boxShadow:'var(--shl)'}}>✓ 加入冰箱</button>
+            </div>
+          </div>
+        )}
+        {step==='done'&&(
+          <div className="fi" style={{textAlign:'center',padding:'40px 20px'}}>
+            <div style={{fontSize:72,marginBottom:16}}>🎉</div>
+            <div style={{fontSize:22,fontWeight:800,color:'var(--td)',marginBottom:8}}>加入成功！</div>
+            <div style={{fontSize:14,color:'var(--mu)',marginBottom:32}}>{product?.name} 已加入冰箱</div>
+            <div style={{display:'flex',gap:10,justifyContent:'center'}}>
+              <button onClick={reset} style={{padding:'14px 28px',borderRadius:14,background:'#fff',color:'var(--p)',border:'2px solid var(--pb)',fontSize:14,fontWeight:700}}>繼續掃描</button>
+              <button onClick={()=>setPage('dashboard')} style={{padding:'14px 28px',borderRadius:14,background:'var(--p)',color:'#fff',border:'none',fontSize:14,fontWeight:700,boxShadow:'var(--shl)'}}>查看冰箱</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// BATCH INPUT PAGE
+// ──────────────────────────────────────────
+const EMOJIS={'乳製品':'🥛','飲料':'🥤','蔬菜':'🥦','水果':'🍎','肉類':'🥩','海鮮':'🐟','烘焙':'🍞','麵食':'🍜','調味料':'🧂','其他':'📦','熟食':'🍱'};
+const CATS=Object.keys(EMOJIS).slice(0,6);
+function newRow(){return{id:Date.now()+Math.random(),name:'',quantity:'1',unit:'個',expiryDate:'',category:'其他',emoji:'📦'};}
+
+function BatchInputPage({store,setPage}){
+  const{addItems}=store;
+  const[rows,setRows]=useState([newRow(),newRow(),newRow()]);
+  const[saved,setSaved]=useState(false);
+  const[errors,setErrors]=useState({});
+
+  const upd=(id,f,v)=>{setRows(p=>p.map(r=>{if(r.id!==id)return r;const u={...r,[f]:v};if(f==='category')u.emoji=EMOJIS[v]||'📦';return u;}));setErrors(p=>({...p,[`${id}_${f}`]:false}));};
+
+  const validate=()=>{const e={};let ok=true;rows.forEach(r=>{if(!r.name.trim()){e[`${r.id}_name`]=true;ok=false;}if(!r.expiryDate){e[`${r.id}_expiryDate`]=true;ok=false;}});setErrors(e);return ok;};
+
+  const save=()=>{if(!validate())return;addItems(rows);setSaved(true);};
+
+  if(saved)return(
+    <div style={{minHeight:'100vh',background:'var(--bg)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:32}}>
+      <div style={{fontSize:72,marginBottom:16}}>🎊</div>
+      <div style={{fontSize:22,fontWeight:800,color:'var(--td)',marginBottom:8}}>批量新增完成！</div>
+      <div style={{fontSize:14,color:'var(--mu)',marginBottom:32}}>已新增 {rows.length} 項食材到冰箱</div>
+      <div style={{display:'flex',gap:12}}>
+        <button onClick={()=>{setRows([newRow(),newRow(),newRow()]);setSaved(false);}} style={{padding:'14px 24px',borderRadius:14,background:'#fff',color:'var(--p)',border:'2px solid var(--pb)',fontSize:14,fontWeight:700}}>繼續新增</button>
+        <button onClick={()=>setPage('dashboard')} style={{padding:'14px 24px',borderRadius:14,background:'var(--p)',color:'#fff',border:'none',fontSize:14,fontWeight:700,boxShadow:'var(--shl)'}}>查看冰箱</button>
+      </div>
+    </div>
+  );
+
+  return(
+    <div style={{paddingBottom:100,minHeight:'100vh',background:'var(--bg)'}}>
+      <div style={{background:'linear-gradient(135deg,#ff7b3a,#ffad6a)',padding:'20px 24px 50px',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',top:-20,right:-20,width:100,height:100,borderRadius:'50%',background:'rgba(255,255,255,.1)'}}/>
+        <button onClick={()=>setPage('dashboard')} style={{background:'rgba(255,255,255,.2)',border:'none',borderRadius:10,padding:'8px 14px',color:'#fff',fontSize:14,fontWeight:600,marginBottom:14}}>← 返回</button>
+        <h1 style={{fontSize:24,fontWeight:800,color:'#fff'}}>✏️ 批量輸入</h1>
+        <p style={{fontSize:13,color:'rgba(255,255,255,.88)',marginTop:6}}>一次新增多項食材，批量設定保存期限</p>
+        <div style={{position:'absolute',bottom:-2,left:0,right:0,height:50,background:'var(--bg)',borderRadius:'60% 60% 0 0 / 100% 100% 0 0'}}/>
+      </div>
+      <div style={{padding:'20px 18px 0'}}>
+        <div style={{background:'#fff1e6',border:'1.5px solid var(--pb)',borderRadius:12,padding:'12px 16px',marginBottom:18,display:'flex',gap:10,alignItems:'center'}}>
+          <span style={{fontSize:20}}>💡</span>
+          <span style={{fontSize:13,color:'var(--tm)'}}>輸入食材名稱與到期日，點「儲存全部」一次加入冰箱</span>
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 70px 60px 110px 36px',gap:6,marginBottom:6,padding:'0 4px'}}>
+          {['食材名稱 *','數量','單位','保存期限 *',''].map(h=><div key={h} style={{fontSize:11,fontWeight:700,color:'var(--mu)',textAlign:'center'}}>{h}</div>)}
+        </div>
+        <div style={{display:'flex',flexDirection:'column',gap:8}}>
+          {rows.map((row,idx)=>(
+            <div key={row.id} className="su" style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:12,padding:'12px 14px',boxShadow:'var(--sh)'}}>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 70px 60px 110px 36px',gap:6,alignItems:'center'}}>
+                <input value={row.name} onChange={e=>upd(row.id,'name',e.target.value)} placeholder={`食材 ${idx+1}...`} style={{padding:'9px 10px',borderRadius:8,fontSize:13,border:`1.5px solid ${errors[`${row.id}_name`]?'var(--dn)':'var(--pb)'}`,outline:'none',width:'100%'}}/>
+                <input type="number" min="1" value={row.quantity} onChange={e=>upd(row.id,'quantity',e.target.value)} style={{padding:'9px 8px',borderRadius:8,fontSize:13,border:'1.5px solid var(--pb)',outline:'none',width:'100%',textAlign:'center'}}/>
+                <select value={row.unit} onChange={e=>upd(row.id,'unit',e.target.value)} style={{padding:'9px 4px',borderRadius:8,fontSize:12,border:'1.5px solid var(--pb)',background:'#fff',outline:'none',width:'100%'}}>
+                  {['個','瓶','罐','盒','包','袋','條','片','顆','克','公斤','公升','毫升'].map(u=><option key={u}>{u}</option>)}
+                </select>
+                <input type="date" value={row.expiryDate} onChange={e=>upd(row.id,'expiryDate',e.target.value)} style={{padding:'9px 8px',borderRadius:8,fontSize:11,border:`1.5px solid ${errors[`${row.id}_expiryDate`]?'var(--dn)':'var(--pb)'}`,outline:'none',width:'100%'}}/>
+                <button onClick={()=>rows.length>1&&setRows(p=>p.filter(r=>r.id!==row.id))} style={{background:'none',fontSize:18,color:'#ddd',borderRadius:8,padding:4}} onMouseEnter={e=>e.target.style.color='#f87171'} onMouseLeave={e=>e.target.style.color='#ddd'}>✕</button>
+              </div>
+              <div style={{display:'flex',gap:6,marginTop:8,flexWrap:'wrap',alignItems:'center'}}>
+                <span style={{fontSize:11,color:'var(--mu)'}}>類別：</span>
+                {CATS.map(cat=>(
+                  <button key={cat} onClick={()=>upd(row.id,'category',cat)} style={{padding:'3px 9px',borderRadius:20,fontSize:11,fontWeight:600,background:row.category===cat?'var(--p)':'#fff',color:row.category===cat?'#fff':'var(--mu)',border:`1px solid ${row.category===cat?'var(--p)':'var(--pb)'}`,transition:'all .2s'}}>
+                    {EMOJIS[cat]} {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <button onClick={()=>setRows(p=>[...p,newRow()])} style={{width:'100%',marginTop:12,padding:'13px',borderRadius:12,border:'2px dashed var(--pb)',background:'transparent',color:'var(--p)',fontSize:14,fontWeight:600,display:'flex',alignItems:'center',justifyContent:'center',gap:8}}>
+          + 新增一列
+        </button>
+        {Object.values(errors).some(Boolean)&&<div style={{background:'var(--dnb)',border:'1.5px solid #fca5a5',borderRadius:10,padding:'10px 14px',marginTop:12,fontSize:13,color:'var(--dnt)'}}>⚠ 請填寫所有標示 * 的必填欄位</div>}
+      </div>
+      <div style={{position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:480,background:'#fff',borderTop:'1.5px solid var(--pb)',padding:'14px 18px 20px',boxShadow:'0 -3px 16px rgba(255,100,30,.12)'}}>
+        <div style={{fontSize:12,color:'var(--mu)',textAlign:'center',marginBottom:10}}>共 {rows.length} 項食材</div>
+        <button onClick={save} style={{width:'100%',padding:'15px',borderRadius:14,background:'var(--p)',color:'#fff',border:'none',fontSize:15,fontWeight:700,boxShadow:'var(--shl)'}}>✓ 儲存全部到冰箱</button>
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// GROUP PAGE
+// ──────────────────────────────────────────
+function GroupPage({store}){
+  const{groupMembers,addMember,removeMember}=store;
+  const[form,setForm]=useState({name:'',contact:'',type:'line'});
+  const[err,setErr]=useState('');
+  const[show,setShow]=useState(false);
+  const[toast,setToast]=useState('');
+
+  const showToast=msg=>{setToast(msg);setTimeout(()=>setToast(''),2500);};
+
+  const doAdd=()=>{
+    if(!form.name.trim()){setErr('請輸入名稱');return;}
+    if(!form.contact.trim()){setErr('請輸入聯絡方式');return;}
+    if(groupMembers.length>=5){setErr('最多只能新增 5 人');return;}
+    if(addMember({name:form.name.trim(),contact:form.contact.trim(),type:form.type})){
+      setForm({name:'',contact:'',type:'line'});setErr('');setShow(false);showToast(`✓ 已新增 ${form.name}`);
+    }
+  };
+
+  const tc={line:{c:'#06C755',bg:'#e6f9ee',i:'💬',l:'LINE'},email:{c:'#4285F4',bg:'#e8f0fe',i:'✉️',l:'Email'}};
+
+  return(
+    <div style={{paddingBottom:90,minHeight:'100vh',background:'var(--bg)'}}>
+      {toast&&<div style={{position:'fixed',top:20,left:'50%',transform:'translateX(-50%)',background:'var(--td)',color:'#fff',borderRadius:12,padding:'10px 20px',fontSize:13,fontWeight:600,zIndex:9999,boxShadow:'0 4px 20px rgba(0,0,0,.2)',animation:'slideUp .3s ease-out'}}>{toast}</div>}
+      <div style={{background:'linear-gradient(135deg,#ff7b3a,#ffad6a)',padding:'20px 24px 50px',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',top:-20,right:-20,width:100,height:100,borderRadius:'50%',background:'rgba(255,255,255,.1)'}}/>
+        <h1 style={{fontSize:24,fontWeight:800,color:'#fff',marginBottom:6}}>👥 通知群組</h1>
+        <p style={{fontSize:13,color:'rgba(255,255,255,.88)'}}>設定到期提醒的通知對象（最多 5 人）</p>
+        <div style={{marginTop:16,background:'rgba(255,255,255,.2)',borderRadius:14,padding:'12px 16px',display:'inline-flex',gap:8,alignItems:'center'}}>
+          <span style={{fontSize:20}}>👤</span>
+          <span style={{fontSize:14,fontWeight:700,color:'#fff'}}>{groupMembers.length} / 5 位成員</span>
+          <div style={{display:'flex',marginLeft:4}}>
+            {[0,1,2,3,4].map(i=><div key={i} style={{width:10,height:10,borderRadius:'50%',marginLeft:3,background:i<groupMembers.length?'#fff':'rgba(255,255,255,.3)'}}/>)}
+          </div>
+        </div>
+        <div style={{position:'absolute',bottom:-2,left:0,right:0,height:50,background:'var(--bg)',borderRadius:'60% 60% 0 0 / 100% 100% 0 0'}}/>
+      </div>
+      <div style={{padding:'20px 18px'}}>
+        <div style={{background:'#fff1e6',border:'1.5px solid var(--pb)',borderRadius:12,padding:'12px 16px',marginBottom:18,display:'flex',gap:10}}>
+          <span style={{fontSize:18}}>ℹ️</span>
+          <span style={{fontSize:13,color:'var(--tm)',lineHeight:1.6}}>食材快到期時，系統會自動通知群組內的所有成員。正式版本將串接 LINE Notify 與 Email 通知。</span>
+        </div>
+        {groupMembers.length===0?(
+          <div style={{textAlign:'center',padding:'40px 20px',color:'var(--mu)'}}>
+            <div style={{fontSize:52,marginBottom:12}}>👤</div>
+            <div style={{fontSize:15,fontWeight:700,color:'var(--td)',marginBottom:6}}>還沒有成員</div>
+            <div style={{fontSize:13}}>新增成員後，食材到期時會自動通知他們</div>
+          </div>
+        ):(
+          <div style={{display:'flex',flexDirection:'column',gap:10,marginBottom:16}}>
+            {groupMembers.map(m=>{
+              const c=tc[m.type]||tc.line;
+              return(<div key={m.id} className="su" style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:14,padding:'14px 16px',display:'flex',alignItems:'center',gap:14,boxShadow:'var(--sh)'}}>
+                <div style={{width:44,height:44,borderRadius:12,background:c.bg,display:'flex',alignItems:'center',justifyContent:'center',fontSize:22,flexShrink:0}}>{c.i}</div>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:15,fontWeight:700,color:'var(--td)'}}>{m.name}</div>
+                  <div style={{fontSize:12,color:'var(--mu)',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.contact}</div>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
+                  <span style={{padding:'3px 9px',borderRadius:20,fontSize:11,fontWeight:700,background:c.bg,color:c.c}}>{c.l}</span>
+                  <button onClick={()=>{removeMember(m.id);showToast(`已移除 ${m.name}`);}} style={{background:'none',fontSize:18,color:'#ddd',padding:'4px',borderRadius:8}} onMouseEnter={e=>e.target.style.color='#f87171'} onMouseLeave={e=>e.target.style.color='#ddd'}>🗑</button>
+                </div>
+              </div>);
+            })}
+          </div>
+        )}
+        {show?(
+          <div className="su" style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:16,padding:'20px',boxShadow:'var(--sh)'}}>
+            <div style={{fontSize:15,fontWeight:700,color:'var(--td)',marginBottom:16}}>新增成員</div>
+            <div style={{marginBottom:12}}>
+              <label style={{fontSize:12,fontWeight:600,color:'var(--mu)',display:'block',marginBottom:6}}>名稱 *</label>
+              <input value={form.name} onChange={e=>{setForm(p=>({...p,name:e.target.value}));setErr('');}} placeholder="例：媽媽、老公..." style={{width:'100%',padding:'12px 14px',borderRadius:10,border:`2px solid ${err&&!form.name?'var(--dn)':'var(--pb)'}`,fontSize:14,outline:'none'}}/>
+            </div>
+            <div style={{marginBottom:12}}>
+              <label style={{fontSize:12,fontWeight:600,color:'var(--mu)',display:'block',marginBottom:6}}>通知方式</label>
+              <div style={{display:'flex',gap:8}}>
+                {[{k:'line',l:'💬 LINE',c:'#06C755'},{k:'email',l:'✉️ Email',c:'#4285F4'}].map(t=>(
+                  <button key={t.k} onClick={()=>setForm(p=>({...p,type:t.k}))} style={{flex:1,padding:'10px',borderRadius:10,fontSize:13,fontWeight:700,border:`2px solid ${form.type===t.k?t.c:'var(--pb)'}`,background:form.type===t.k?t.c:'#fff',color:form.type===t.k?'#fff':'var(--mu)',transition:'all .2s'}}>{t.l}</button>
+                ))}
+              </div>
+            </div>
+            <div style={{marginBottom:16}}>
+              <label style={{fontSize:12,fontWeight:600,color:'var(--mu)',display:'block',marginBottom:6}}>{form.type==='line'?'LINE ID':'Email 地址'} *</label>
+              <input value={form.contact} onChange={e=>{setForm(p=>({...p,contact:e.target.value}));setErr('');}} placeholder={form.type==='line'?'@lineID 或手機號碼...':'name@example.com...'} type={form.type==='email'?'email':'text'} style={{width:'100%',padding:'12px 14px',borderRadius:10,border:`2px solid ${err&&!form.contact?'var(--dn)':'var(--pb)'}`,fontSize:14,outline:'none'}}/>
+            </div>
+            {err&&<div style={{fontSize:12,color:'var(--dn)',marginBottom:12}}>⚠ {err}</div>}
+            <div style={{display:'flex',gap:10}}>
+              <button onClick={()=>{setShow(false);setErr('');}} style={{flex:1,padding:'13px',borderRadius:12,background:'#fff',color:'var(--mu)',border:'1.5px solid var(--pb)',fontSize:14,fontWeight:600}}>取消</button>
+              <button onClick={doAdd} style={{flex:2,padding:'13px',borderRadius:12,background:'var(--p)',color:'#fff',border:'none',fontSize:14,fontWeight:700,boxShadow:'var(--shl)'}}>確認新增</button>
+            </div>
+          </div>
+        ):(
+          groupMembers.length<5&&(
+            <button onClick={()=>setShow(true)} style={{width:'100%',padding:'15px',borderRadius:14,border:'2px dashed var(--pb)',background:'transparent',color:'var(--p)',fontSize:14,fontWeight:700,display:'flex',alignItems:'center',justifyContent:'center',gap:8}}>+ 新增成員（還可新增 {5-groupMembers.length} 人）</button>
+          )
+        )}
+        {groupMembers.length>=5&&!show&&<div style={{textAlign:'center',fontSize:13,color:'var(--mu)',padding:'12px',background:'#fff1e6',borderRadius:10}}>已達到最多 5 人上限</div>}
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// SETTINGS PAGE
+// ──────────────────────────────────────────
+function SettingsPage({store,setPage}){
+  const{settings,updateReminderDays,logout}=store;
+  const user=settings.user;
+  const[days,setDays]=useState(settings.reminderDays);
+  const[saved,setSaved]=useState(false);
+  const presets=[1,2,3,5,7];
+  const save=()=>{updateReminderDays(days);setSaved(true);setTimeout(()=>setSaved(false),2000);};
+  const doLogout=()=>{logout();setPage('login');};
+  return(
+    <div style={{paddingBottom:90,minHeight:'100vh',background:'var(--bg)'}}>
+      <div style={{background:'linear-gradient(135deg,#ff7b3a,#ffad6a)',padding:'20px 24px 60px',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',top:-20,right:-20,width:100,height:100,borderRadius:'50%',background:'rgba(255,255,255,.1)'}}/>
+        <div style={{display:'flex',alignItems:'center',gap:16}}>
+          <div style={{width:64,height:64,borderRadius:20,background:'rgba(255,255,255,.3)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:32,border:'3px solid rgba(255,255,255,.5)'}}>{user?.avatar||'😊'}</div>
+          <div>
+            <div style={{fontSize:22,fontWeight:800,color:'#fff'}}>{user?.name||'Guest'}</div>
+            <div style={{fontSize:13,color:'rgba(255,255,255,.85)',marginTop:3}}>{user?.type==='google'?'🔵 Google 帳號':'💚 LINE 帳號'}</div>
+            <div style={{fontSize:12,color:'rgba(255,255,255,.7)',marginTop:2}}>{user?.email}</div>
+          </div>
+        </div>
+        <div style={{position:'absolute',bottom:-2,left:0,right:0,height:50,background:'var(--bg)',borderRadius:'60% 60% 0 0 / 100% 100% 0 0'}}/>
+      </div>
+      <div style={{padding:'20px 18px'}}>
+        <div style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:16,padding:'20px',marginBottom:16,boxShadow:'var(--sh)'}}>
+          <div style={{fontSize:16,fontWeight:800,color:'var(--td)',marginBottom:4}}>🔔 到期提醒設定</div>
+          <div style={{fontSize:13,color:'var(--mu)',marginBottom:18}}>食材到期前幾天發送通知？</div>
+          <div style={{display:'flex',gap:8,marginBottom:16,flexWrap:'wrap'}}>
+            {presets.map(p=>(
+              <button key={p} onClick={()=>setDays(p)} style={{padding:'8px 16px',borderRadius:20,fontSize:14,fontWeight:700,background:days===p?'var(--p)':'#fff',color:days===p?'#fff':'var(--mu)',border:`2px solid ${days===p?'var(--p)':'var(--pb)'}`,transition:'all .2s',boxShadow:days===p?'var(--shl)':'none'}}>{p} 天</button>
+            ))}
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:18}}>
+            <span style={{fontSize:13,color:'var(--mu)',fontWeight:600,whiteSpace:'nowrap'}}>自訂：</span>
+            <input type="number" min="1" max="30" value={days} onChange={e=>setDays(Math.max(1,Math.min(30,Number(e.target.value))))} style={{width:80,padding:'10px 14px',borderRadius:10,textAlign:'center',border:'2px solid var(--pb)',fontSize:16,fontWeight:700,color:'var(--p)',outline:'none'}}/>
+            <span style={{fontSize:13,color:'var(--mu)'}}>天前提醒</span>
+          </div>
+          <div style={{background:'var(--pp)',border:'1.5px solid var(--pb)',borderRadius:10,padding:'10px 14px',fontSize:13,color:'var(--tm)',lineHeight:1.6,marginBottom:16}}>
+            📌 目前設定：食材到期前 <strong style={{color:'var(--p)'}}>{days} 天</strong>時發送提醒{days===1&&'（預設值）'}
+          </div>
+          <button onClick={save} style={{width:'100%',padding:'13px',borderRadius:12,background:saved?'#4ade80':'var(--p)',color:'#fff',border:'none',fontSize:14,fontWeight:700,boxShadow:'var(--shl)',transition:'background .3s'}}>{saved?'✓ 已儲存！':'儲存設定'}</button>
+        </div>
+        <div style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:16,padding:'20px',marginBottom:16,boxShadow:'var(--sh)'}}>
+          <div style={{fontSize:16,fontWeight:800,color:'var(--td)',marginBottom:14}}>📱 通知預覽</div>
+          <div style={{background:'#1a1a2a',borderRadius:14,padding:'16px',color:'#fff'}}>
+            <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:10}}>
+              <div style={{width:36,height:36,borderRadius:10,background:'#ff7b3a',display:'flex',alignItems:'center',justifyContent:'center',fontSize:18}}>🧊</div>
+              <div><div style={{fontSize:13,fontWeight:700}}>FreshBox</div><div style={{fontSize:11,color:'rgba(255,255,255,.5)'}}>現在</div></div>
+            </div>
+            <div style={{fontSize:14,fontWeight:600,marginBottom:4}}>🔔 食材即將到期提醒</div>
+            <div style={{fontSize:12,color:'rgba(255,255,255,.8)',lineHeight:1.6}}>您的冰箱有 2 項食材將在 {days} 天內到期：<br/>🥛 全脂鮮奶 · 🥚 雞蛋<br/>請記得盡快使用！</div>
+          </div>
+        </div>
+        <div style={{background:'#fff',border:'1.5px solid var(--pb)',borderRadius:16,padding:'20px',marginBottom:16,boxShadow:'var(--sh)'}}>
+          <div style={{fontSize:16,fontWeight:800,color:'var(--td)',marginBottom:14}}>ℹ️ 關於</div>
+          {[{l:'版本',v:'v1.0.0 Demo'},{l:'資料儲存',v:'localStorage（本地）'},{l:'後端串接',v:'尚未串接（開發中）'}].map(item=>(
+            <div key={item.l} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'10px 0',borderBottom:'1px solid #f5e8dc'}}>
+              <span style={{fontSize:13,color:'var(--mu)'}}>{item.l}</span>
+              <span style={{fontSize:13,fontWeight:600,color:'var(--td)'}}>{item.v}</span>
+            </div>
+          ))}
+        </div>
+        <button onClick={doLogout} style={{width:'100%',padding:'14px',borderRadius:14,background:'#fff',color:'#dc2626',border:'2px solid #fca5a5',fontSize:14,fontWeight:700,display:'flex',alignItems:'center',justifyContent:'center',gap:8}}>🚪 登出帳號</button>
+        <p style={{textAlign:'center',fontSize:12,color:'#c0a090',marginTop:16}}>FreshBox · 讓食材不再浪費 🌱</p>
+      </div>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────
+// APP ROOT
+// ──────────────────────────────────────────
+function App(){
+  const store=useStore();
+  const[page,setPage]=useState(store.settings.user?'dashboard':'login');
+
+  // Sync page when user logs in/out
+  useEffect(()=>{
+    if(!store.settings.user&&page!=='login')setPage('login');
+    if(store.settings.user&&page==='login')setPage('dashboard');
+  },[store.settings.user]);
+
+  const pages={
+    login:<LoginPage store={store}/>,
+    dashboard:<DashboardPage store={store} setPage={setPage}/>,
+    scanner:<ScannerPage store={store} setPage={setPage}/>,
+    batch:<BatchInputPage store={store} setPage={setPage}/>,
+    group:<GroupPage store={store} setPage={setPage}/>,
+    settings:<SettingsPage store={store} setPage={setPage}/>,
+  };
+
+  return(
+    <>
+      {pages[page]||pages['dashboard']}
+      {store.settings.user&&page!=='login'&&<BottomNav page={page} setPage={setPage}/>}
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
